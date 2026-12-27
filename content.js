@@ -252,8 +252,50 @@ const findMediaById = (id) => {
   return found;
 };
 
+const VALID_SCALE_MODES = new Set(['normal', 'contain', 'cover', 'fill']);
+
+function normalizeScaleMode(raw) {
+  return VALID_SCALE_MODES.has(raw) ? raw : 'normal';
+}
+
+function getScaleModeCSS(rawMode) {
+  const mode = normalizeScaleMode(rawMode);
+  if (mode === 'normal') {
+    return 'max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain;';
+  }
+  return `width: 100%; height: 100%; object-fit: ${mode};`;
+}
+
+function applyScaleModeToElement(el, rawMode) {
+  if (!el) return;
+  const mode = normalizeScaleMode(rawMode);
+  if (mode === 'normal') {
+    el.style.maxWidth = '100%';
+    el.style.maxHeight = '100%';
+    el.style.width = 'auto';
+    el.style.height = 'auto';
+    el.style.objectFit = 'contain';
+  } else {
+    el.style.maxWidth = 'none';
+    el.style.maxHeight = 'none';
+    el.style.width = '100%';
+    el.style.height = '100%';
+    el.style.objectFit = mode;
+  }
+}
+
+function parseMaxPipWindows(raw) {
+  if (raw === 'unlimited') return Infinity;
+  const parsed = typeof raw === 'string' ? parseInt(raw, 10) : raw;
+  if (typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0) {
+    return Math.floor(parsed);
+  }
+  return CONFIG.MAX_PIP_WINDOWS;
+}
+
 const findMainVideo = () => {
   const visible = getAllMediaDeep(document).filter((v) => {
+    if (!v || v.tagName !== 'VIDEO') return false;
     const r = v.getBoundingClientRect();
     return (
       r.width > 20 &&
@@ -392,15 +434,15 @@ function setupEventListeners() {
     CachedSettings.invalidate();
 
     // Update all active PiP windows with new settings
-    for (const [pipId, pipData] of State.pipWindows.entries()) {
+    for (const [, pipData] of State.pipWindows.entries()) {
       const doc = pipData.window?.document;
       if (!doc) continue;
 
-      const img = doc.querySelector('img, video');
+      const img = doc.querySelector('img, video, canvas, svg, iframe, div');
       const body = doc.body;
 
       if (changes.pipScaleMode && img) {
-        img.style.objectFit = changes.pipScaleMode.newValue;
+        applyScaleModeToElement(img, changes.pipScaleMode.newValue);
       }
       if (changes.pipBackgroundColor && body) {
         updateBackgroundStyle(body, changes.pipBackgroundColor.newValue);
@@ -716,18 +758,36 @@ async function handleRuntimeMessage(req, sender, sendResponse) {
       }
       const launchAction = req.type === 'video' ? launchVideoPiP(req.srcUrl) : launchImagePiP();
       launchAction
-        .then(() => sendResponse({ success: true }))
-        .catch(() => sendResponse({ success: false, error: 'Launch failed' }));
+        .then((res) => {
+          if (res && res.success === false) {
+            sendResponse({ success: false, error: res.error || 'Launch failed' });
+          } else {
+            sendResponse({ success: true, ...(res?.method ? { method: res.method } : {}) });
+          }
+        })
+        .catch((err) => sendResponse({ success: false, error: err?.message || 'Launch failed' }));
       return true;
     }
     case 'shortcutTrigger': {
-      // PER-VIDEO toggle (Alt+P): only this tab's main video toggles.
-      // First video -> native PiP, later videos -> popup windows (factory routing).
-      // Never close-all here; Alt+Shift+P ('closeAllPip') owns the fan-out path.
-      const mainVideo = findMainVideo();
+      // PER-VIDEO toggle (Alt+P / popup row).
+      // When req.id is explicitly supplied, never silently hijack findMainVideo().
+      let mainVideo = null;
+      if (req.id) {
+        mainVideo = findMediaById(req.id);
+        if (!mainVideo) {
+          sendResponse({ success: false, error: 'Media not found' });
+          return true;
+        }
+      } else {
+        mainVideo = findMainVideo();
+      }
       if (!mainVideo) {
         showToast('No video found on page', 'error');
         sendResponse({ success: false, error: 'No video' });
+        return true;
+      }
+      if (mainVideo.tagName !== 'VIDEO') {
+        sendResponse({ success: false, error: 'Element is not a video' });
         return true;
       }
       const mainSourceId = getVideoSourceId(mainVideo);
@@ -744,15 +804,24 @@ async function handleRuntimeMessage(req, sender, sendResponse) {
           method: closeResult.method
         });
         showToast('Closed PiP window', 'success', 1500);
-        sendResponse({ success: true, action: 'closed' });
+        sendResponse({ success: true, action: 'closed', count: 1 });
         return true;
       }
 
       // This video is not PiP'd -> open it (factory decides native-vs-popup).
       console.debug('[FullPiP] Alt+P toggle: this video not in PiP, opening');
       try {
-        await launchVideoPiP(mainVideo);
-        sendResponse({ success: true, type: 'video', action: 'opened' });
+        const openRes = await launchVideoPiP(mainVideo);
+        if (openRes && openRes.success === false) {
+          sendResponse({ success: false, error: openRes.error || 'Video PiP failed' });
+        } else {
+          sendResponse({
+            success: true,
+            type: 'video',
+            action: 'opened',
+            ...(openRes?.method ? { method: openRes.method } : {})
+          });
+        }
       } catch (e) {
         console.warn('[FullPiP] Failed to open video PiP:', e);
         showToast('Failed to open video PiP', 'error');
@@ -768,20 +837,24 @@ async function handleRuntimeMessage(req, sender, sendResponse) {
       const el = findMediaById(req.id);
       if (el) {
         if (req.command === 'pip') {
-          if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
+          if (el.tagName === 'VIDEO') {
             launchVideoPiP(el)
               .then((result) => {
-                sendResponse({ success: result?.success ?? true });
+                if (result && result.success === false) {
+                  sendResponse({ success: false, error: result.error || 'PiP failed' });
+                } else {
+                  sendResponse({
+                    success: true,
+                    ...(result?.method ? { method: result.method } : {})
+                  });
+                }
               })
               .catch((err) => {
-                el.requestPictureInPicture()
-                  .then(() => {
-                    sendResponse({ success: true });
-                  })
-                  .catch(() => {
-                    sendResponse({ success: false, error: 'PiP failed on both attempts' });
-                  });
+                sendResponse({ success: false, error: err?.message || 'PiP failed' });
               });
+            return true;
+          } else if (el.tagName === 'AUDIO') {
+            sendResponse({ success: false, error: 'Audio elements do not support PiP' });
             return true;
           } else {
             launchElementPiP(el)
@@ -880,8 +953,12 @@ async function handleRuntimeMessage(req, sender, sendResponse) {
         width: req.width,
         height: req.height
       })
-        .then(() => {
-          sendResponse({ success: true });
+        .then((res) => {
+          if (res && res.success === false) {
+            sendResponse({ success: false, error: res.error || 'Launch failed' });
+          } else {
+            sendResponse({ success: true, ...(res?.method ? { method: res.method } : {}) });
+          }
         })
         .catch((err) => {
           sendResponse({ success: false, error: err?.message || String(err) });
@@ -1025,10 +1102,7 @@ async function launchElementPiP(sourceNode) {
   ]);
 
   // Check max windows limit (skip if unlimited)
-  const maxWindows =
-    settings.maxPipWindows === 'unlimited'
-      ? Infinity
-      : settings.maxPipWindows || CONFIG.MAX_PIP_WINDOWS;
+  const maxWindows = parseMaxPipWindows(settings.maxPipWindows);
   if (State.pipWindows.size >= maxWindows) {
     showToast(
       `Maximum ${maxWindows === Infinity ? 'unlimited' : maxWindows} PiP windows allowed`,
@@ -1053,15 +1127,7 @@ async function launchElementPiP(sourceNode) {
     const doc = pipWindow.document;
 
     // Add base styles — apply scale mode and background from settings
-    const scaleMode = settings.pipScaleMode || 'normal';
-
-    // Build CSS based on scale mode
-    let contentCSS = '';
-    if (scaleMode === 'normal') {
-      contentCSS = `max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain;`;
-    } else {
-      contentCSS = `width: 100%; height: 100%; object-fit: ${scaleMode};`;
-    }
+    const contentCSS = getScaleModeCSS(settings.pipScaleMode);
 
     const baseStyle = doc.createElement('style');
     baseStyle.textContent = `
@@ -1226,12 +1292,12 @@ async function launchVideoPiP(target, options = {}) {
 
   if (!video) {
     showToast('No video found on page', 'error');
-    return;
+    return { success: false, error: 'No video found on page' };
   }
 
   if (video.disablePictureInPicture) {
     showToast('PiP is disabled by this website', 'error');
-    return;
+    return { success: false, error: 'PiP is disabled by this website' };
   }
 
   const { screenId, left, top, forcePopup } = options;
@@ -1280,7 +1346,7 @@ async function launchVideoPiP(target, options = {}) {
       // Fallback: direct native PiP if factory isn't loaded
       await video.requestPictureInPicture();
       showToast('Video PiP activated', 'success', 1500);
-      return;
+      return { success: true, method: 'native' };
     }
 
     // Mode already read above for force popup logic
@@ -1309,16 +1375,19 @@ async function launchVideoPiP(target, options = {}) {
 
     if (result.success) {
       showToast(`Video PiP opened (${result.method})`, 'success', 1500);
+      return { success: true, method: result.method };
     } else {
       // ✅ FIX: Don't fallback to direct requestPictureInPicture
       // This bypasses PiPFactory tracking and can replace existing PiP
       // Instead, show the error to user so they know what happened
       console.error('[FullPiP] PiPFactory failed:', result.error);
       showToast(`PiP failed: ${result.error || 'unknown error'}`, 'error');
+      return { success: false, error: result.error || 'unknown error' };
     }
   } catch (e) {
     console.error('[FullPiP] launchVideoPiP error:', e);
     showToast('Failed to start video PiP', 'error');
+    return { success: false, error: e?.message || 'Failed to start video PiP' };
   }
 }
 
@@ -1329,12 +1398,12 @@ async function launchImagePiP() {
   const target = State.lastRightClickTarget;
   if (!target) {
     showToast('No element selected. Right-click an image first.', 'error');
-    return;
+    return { success: false, error: 'No element selected' };
   }
 
   if (!window.documentPictureInPicture) {
     showToast('Document PiP not supported in this browser', 'error');
-    return;
+    return { success: false, error: 'Document PiP not supported' };
   }
 
   // Check max windows limit - using cached settings for speed
@@ -1350,60 +1419,88 @@ async function launchImagePiP() {
   ]);
 
   // Check max windows limit (skip if unlimited)
-  const maxWindows = settings.maxPipWindows === 'unlimited' ? Infinity : settings.maxPipWindows;
+  const maxWindows = parseMaxPipWindows(settings.maxPipWindows);
   if (State.pipWindows.size >= maxWindows) {
-    showToast(
-      `Maximum ${maxWindows === Infinity ? 'unlimited' : maxWindows} PiP windows allowed`,
-      'error'
-    );
-    return;
+    const message = `Maximum ${maxWindows === Infinity ? 'unlimited' : maxWindows} PiP windows allowed`;
+    showToast(message, 'error');
+    return { success: false, error: message };
   }
+
+  const DEFAULT_IMG_W = 800;
+  const DEFAULT_IMG_H = 600;
+  const DEFAULT_WIN_SIZE = 500;
+  const FIT_SCREEN_RATIO = 0.85;
 
   const rect = target.getBoundingClientRect();
   const pipId = generateId();
 
-  // Calculate initial size
-  let nW = target.naturalWidth || target.width || 800;
-  let nH = target.naturalHeight || target.height || 600;
-  const sW = window.screen.availWidth;
-  const sH = window.screen.availHeight;
+  // Guard against 0/NaN/SVGAnimatedLength dimensions
+  const numericWidth = typeof target.width === 'number' ? target.width : rect.width;
+  const numericHeight = typeof target.height === 'number' ? target.height : rect.height;
+  const rawNW = target.naturalWidth || numericWidth || DEFAULT_IMG_W;
+  const rawNH = target.naturalHeight || numericHeight || DEFAULT_IMG_H;
+  const nW = Number.isFinite(rawNW) && rawNW > 0 ? rawNW : DEFAULT_IMG_W;
+  const nH = Number.isFinite(rawNH) && rawNH > 0 ? rawNH : DEFAULT_IMG_H;
+  const sW =
+    typeof window !== 'undefined' && window.screen?.availWidth > 0
+      ? window.screen.availWidth
+      : 1920;
+  const sH =
+    typeof window !== 'undefined' && window.screen?.availHeight > 0
+      ? window.screen.availHeight
+      : 1080;
 
-  let finalW = 500,
-    finalH = 500;
+  let finalW;
+  let finalH;
 
   switch (settings.pipInitialSize) {
-    case 'visual':
-      finalW = Math.max(CONFIG.MIN_WINDOW_WIDTH, rect.width);
-      finalH = Math.max(CONFIG.MIN_WINDOW_HEIGHT, rect.height);
-      break;
-    case 'actual':
+    case 'actual': {
       finalW = Math.min(nW, sW * CONFIG.MAX_SCREEN_RATIO);
       finalH = Math.min(nH, sH * CONFIG.MAX_SCREEN_RATIO);
       const ratio = nW / nH;
       if (finalW / finalH > ratio) finalW = finalH * ratio;
       else finalH = finalW / ratio;
       break;
-    case 'fit':
+    }
+    case 'fit': {
       const screenRatio = sW / sH;
       const imageRatio = nW / nH;
       if (imageRatio > screenRatio) {
-        finalW = sW * 0.85;
+        finalW = sW * FIT_SCREEN_RATIO;
         finalH = finalW / imageRatio;
       } else {
-        finalH = sH * 0.85;
+        finalH = sH * FIT_SCREEN_RATIO;
         finalW = finalH * imageRatio;
       }
       break;
+    }
+    case 'visual':
     default:
-      finalW = rect.width > 0 ? rect.width : 500;
-      finalH = rect.height > 0 ? rect.height : 500;
+      finalW = rect.width > 0 ? rect.width : DEFAULT_WIN_SIZE;
+      finalH = rect.height > 0 ? rect.height : DEFAULT_WIN_SIZE;
   }
 
-  finalW = Math.max(CONFIG.MIN_WINDOW_WIDTH, Math.round(finalW));
-  finalH = Math.max(CONFIG.MIN_WINDOW_HEIGHT, Math.round(finalH));
+  finalW = Math.max(
+    CONFIG.MIN_WINDOW_WIDTH,
+    Math.round(Number.isFinite(finalW) ? finalW : DEFAULT_WIN_SIZE)
+  );
+  finalH = Math.max(
+    CONFIG.MIN_WINDOW_HEIGHT,
+    Math.round(Number.isFinite(finalH) ? finalH : DEFAULT_WIN_SIZE)
+  );
 
+  const isCanvas = target.tagName === 'CANVAS';
+  const imgSrc = isCanvas ? null : target.src || extractBgImage(target);
+  if (!isCanvas && !imgSrc) {
+    showToast('No image source found', 'error');
+    return { success: false, error: 'No image source available' };
+  }
+
+  let pipWindow = null;
+  let captureStream = null;
+  let liveSyncObserver = null;
   try {
-    const pipWindow = await window.documentPictureInPicture.requestWindow({
+    pipWindow = await window.documentPictureInPicture.requestWindow({
       width: finalW,
       height: finalH
     });
@@ -1421,23 +1518,15 @@ async function launchImagePiP() {
     doc.body.append(closeBtn);
 
     let contentEl;
-    let captureStream = null;
-    let liveSyncObserver = null;
-    if (target.tagName === 'CANVAS') {
+    if (isCanvas) {
       contentEl = doc.createElement('video');
       contentEl.muted = true;
       contentEl.autoplay = true;
-      try {
-        captureStream = target.captureStream(60);
-      } catch (err) {
-        console.error('[FullPiP] captureStream failed:', err);
-        showToast('Failed to capture canvas stream', 'error');
-        return;
-      }
+      captureStream = target.captureStream(60);
       contentEl.srcObject = captureStream;
     } else {
       contentEl = doc.createElement('img');
-      contentEl.src = target.src || extractBgImage(target);
+      contentEl.src = imgSrc;
       liveSyncObserver = setupLiveSync(target, contentEl, pipId);
     }
 
@@ -1464,9 +1553,24 @@ async function launchImagePiP() {
     });
 
     showToast('Image PiP opened', 'success', 1500);
+    return { success: true, method: 'document' };
   } catch (e) {
+    if (liveSyncObserver) {
+      try {
+        liveSyncObserver.disconnect();
+      } catch {}
+    }
+    if (captureStream) {
+      stopPipStreamTracks({ stream: captureStream });
+    }
+    if (pipWindow) {
+      try {
+        pipWindow.close();
+      } catch {}
+    }
     console.error('[FullPiP] Image Engine Failed:', e);
     showToast('Failed to open image PiP', 'error');
+    return { success: false, error: e?.message || 'Failed to open image PiP' };
   }
 }
 
@@ -1560,13 +1664,16 @@ function stopPipStreamTracks(pipData) {
 
 function closeAllPipWindows() {
   const count = State.pipWindows.size;
-  for (const [pipId, pipData] of State.pipWindows.entries()) {
+  for (const [, pipData] of State.pipWindows.entries()) {
+    try {
+      if (pipData.observer) pipData.observer.disconnect();
+    } catch {}
     try {
       stopPipStreamTracks(pipData);
+    } catch {}
+    try {
       pipData.window?.close();
-    } catch (e) {
-      /* Window already closed */
-    }
+    } catch {}
   }
   State.pipWindows.clear();
   if (State.observer) State.observer.disconnect();
@@ -1645,28 +1752,7 @@ function updateBackgroundStyle(bodyElement, bgSetting) {
 
 function setupPipStyles(doc, sourceNode, bgSetting, scaleMode) {
   const style = doc.createElement('style');
-
-  // ── Scale Mode Styles ──────────────────────────────────────────────
-  // "normal"  → natural size, centered, black bars where content doesn't fill
-  // "contain" → scales to fit entirely within window (may letterbox)
-  // "cover"   → scales to fill entire window (may crop)
-  // "fill"    → stretches to fill (may distort)
-  let contentCSS = '';
-  if (scaleMode === 'normal') {
-    contentCSS = `
-      max-width: 100%;
-      max-height: 100%;
-      width: auto;
-      height: auto;
-      object-fit: contain;
-    `;
-  } else {
-    contentCSS = `
-      width: 100%;
-      height: 100%;
-      object-fit: ${scaleMode};
-    `;
-  }
+  const contentCSS = getScaleModeCSS(scaleMode);
 
   style.textContent = `
     body {
@@ -1691,7 +1777,7 @@ function setupPipStyles(doc, sourceNode, bgSetting, scaleMode) {
 // ============================================================================
 // ZOOM AND PAN CONTROLS
 // ============================================================================
-function setupZoomAndPan(img, settings, pipWin, pipId) {
+function setupZoomAndPan(img, settings, pipWin, _pipId) {
   let scale = 1;
   let pX = 0,
     pY = 0;

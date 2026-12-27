@@ -46,7 +46,6 @@ const SW_STATE_KEYS = {
 // audibleWindowIds: popup windowIds currently reporting audible playback.
 // Persisted to storage.local for SW-restart survival.
 // ============================================================================
-const AUDIO_MODES = ['mix', 'solo', 'muteOthers'];
 let audibleWindowIds = new Set();
 let audioMode = 'mix';
 
@@ -56,16 +55,23 @@ function normalizeAudioMode(raw) {
   return 'mix';
 }
 
-async function persistAudioState() {
-  try {
-    if (!chrome.storage?.local) return;
-    await chrome.storage.local.set({
-      [SW_STATE_KEYS.AUDIBLE]: Array.from(audibleWindowIds),
-      [SW_STATE_KEYS.AUDIO_MODE]: audioMode
+let _persistSwChain = Promise.resolve();
+
+function persistAudioState() {
+  _persistSwChain = _persistSwChain
+    .catch(() => {})
+    .then(async () => {
+      try {
+        if (!chrome.storage?.local) return;
+        await chrome.storage.local.set({
+          [SW_STATE_KEYS.AUDIBLE]: Array.from(audibleWindowIds),
+          [SW_STATE_KEYS.AUDIO_MODE]: audioMode
+        });
+      } catch (e) {
+        console.debug('[FullPiP] persistAudioState failed:', e?.message || e);
+      }
     });
-  } catch (e) {
-    console.debug('[FullPiP] persistAudioState failed:', e?.message || e);
-  }
+  return _persistSwChain;
 }
 
 async function broadcastToPopups(message, exceptWindowId = null) {
@@ -139,24 +145,29 @@ function _getFactory() {
   }
 }
 
-async function persistSwState() {
-  try {
-    if (!chrome.storage?.local) return;
-    const factory = _getFactory();
-    const payload = {};
-    if (factory) {
-      payload[SW_STATE_KEYS.POPUPS] = Array.from(factory.popupWindows.entries());
-      payload[SW_STATE_KEYS.OFFSET] = factory._popupOffsetCounter || 0;
-      payload[SW_STATE_KEYS.SOURCES] = Array.from(factory._activeSources || []);
-    }
-    payload[SW_STATE_KEYS.READY_TABS] = Array.from(CONFIG.CONTENT_SCRIPT_READY);
-    payload[SW_STATE_KEYS.DISPLAYS] = { items: cachedDisplays, at: displaysCacheTime };
-    payload[SW_STATE_KEYS.AUDIBLE] = Array.from(audibleWindowIds);
-    payload[SW_STATE_KEYS.AUDIO_MODE] = audioMode;
-    await chrome.storage.local.set(payload);
-  } catch (e) {
-    console.debug('[FullPiP] persistSwState failed:', e?.message || e);
-  }
+function persistSwState() {
+  _persistSwChain = _persistSwChain
+    .catch(() => {})
+    .then(async () => {
+      try {
+        if (!chrome.storage?.local) return;
+        const factory = _getFactory();
+        const payload = {};
+        if (factory) {
+          payload[SW_STATE_KEYS.POPUPS] = Array.from(factory.popupWindows.entries());
+          payload[SW_STATE_KEYS.OFFSET] = factory._popupOffsetCounter || 0;
+          payload[SW_STATE_KEYS.SOURCES] = Array.from(factory._activeSources || []);
+        }
+        payload[SW_STATE_KEYS.READY_TABS] = Array.from(CONFIG.CONTENT_SCRIPT_READY);
+        payload[SW_STATE_KEYS.DISPLAYS] = { items: cachedDisplays, at: displaysCacheTime };
+        payload[SW_STATE_KEYS.AUDIBLE] = Array.from(audibleWindowIds);
+        payload[SW_STATE_KEYS.AUDIO_MODE] = audioMode;
+        await chrome.storage.local.set(payload);
+      } catch (e) {
+        console.debug('[FullPiP] persistSwState failed:', e?.message || e);
+      }
+    });
+  return _persistSwChain;
 }
 
 async function rehydrateSwState() {
@@ -432,12 +443,12 @@ async function dispatchToContent(tabId, action, data, retryCount = 0) {
     return { success: true };
   } catch (err) {
     // Tab was destroyed — no point retrying
-    if (err.message?.includes('No tab with id')) {
+    if (err?.message?.includes('No tab with id')) {
       return { success: false, error: 'Tab no longer exists' };
     }
 
     // Content script might not be ready yet, retry
-    if (retryCount < CONFIG.MAX_RETRIES && err.message?.includes('Could not establish')) {
+    if (retryCount < CONFIG.MAX_RETRIES && err?.message?.includes('Could not establish')) {
       return new Promise((resolve) => {
         setTimeout(async () => {
           const result = await dispatchToContent(tabId, action, data, retryCount + 1);
@@ -460,13 +471,18 @@ async function dispatchToContent(tabId, action, data, retryCount = 0) {
         await chrome.tabs.sendMessage(tabId, message);
         return { success: true, injected: true };
       } catch (injectErr) {
-        console.debug(`[FullPiP] Failed to inject/send: ${injectErr.message}`);
+        console.debug(`[FullPiP] Failed to inject/send: ${injectErr?.message || injectErr}`);
         return {
           success: false,
           error: 'Content script unavailable. Try refreshing the page.'
         };
       }
     }
+
+    return {
+      success: false,
+      error: err?.message || 'Failed to message content script'
+    };
   }
 }
 
@@ -492,17 +508,19 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, _tab) => {
   }
 });
 
-// Track user-closed popup windows and persist (covers X-button closes that
-// bypass our closePopup path). PiPFactory.init() owns dedup cleanup; this
-// hook only ensures storage reflects the removal.
+// Track user-closed popup windows and persist strictly after PiPFactory
+// removes the entry from popupWindows (avoids listener-order stale writes).
 if (typeof chrome !== 'undefined' && chrome.windows?.onRemoved) {
+  const factoryForHook = _getFactory();
+  if (factoryForHook) {
+    factoryForHook._onPopupRemoved = (windowId) => {
+      audibleWindowIds.delete(windowId);
+      persistSwState();
+    };
+  }
   chrome.windows.onRemoved.addListener((windowId) => {
     if (audibleWindowIds.delete(windowId)) {
       persistAudioState();
-    }
-    const factory = _getFactory();
-    if (factory && factory.popupWindows.has(windowId)) {
-      persistSwState();
     }
   });
 }
@@ -833,11 +851,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: false, success: false, code: 'NOT_FOUND' });
           return;
         }
-        try {
-          if (chrome.windows?.remove) {
-            await chrome.windows.remove(targetWindowId).catch(() => {});
-          }
-        } catch {}
         let closed = false;
         try {
           closed = await factory.closePopup(targetWindowId);
@@ -851,8 +864,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           });
           return;
         }
-        await persistSwState();
         if (closed) {
+          await persistSwState();
           sendResponse({ ok: true, success: true, windowId: targetWindowId, closed: true });
         } else {
           sendResponse({
