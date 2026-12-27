@@ -804,24 +804,40 @@ function renderMediaList(mediaItems, container, tabId) {
     const div = document.createElement('div');
     div.className = 'media-item';
 
-    let visual = '';
     const thumbClass = media.isPortrait ? 'media-thumb portrait' : 'media-thumb';
 
-    // Create thumbnail element
+    // Create thumbnail element with strict raster URL validation and native <img> fallback
     const thumbEl = document.createElement('div');
     thumbEl.className = thumbClass;
-    if (media.thumbnail) {
-      thumbEl.style.backgroundImage = `url("${CSS.escape(media.thumbnail)}")`;
-    } else {
+    const renderThumbFallback = () => {
+      thumbEl.textContent = '';
       thumbEl.style.background = 'var(--input-bg)';
       thumbEl.style.display = 'flex';
       thumbEl.style.justifyContent = 'center';
       thumbEl.style.alignItems = 'center';
-      const iconSvg =
+      thumbEl.innerHTML =
         media.type === 'video'
           ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><polygon points="10 8 16 11 10 14 10 8" fill="currentColor" stroke="none"/></svg>'
           : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>';
-      thumbEl.innerHTML = iconSvg;
+    };
+
+    const trimmedThumb = typeof media.thumbnail === 'string' ? media.thumbnail.trim() : '';
+    const isSafeThumbUrl =
+      trimmedThumb.length > 0 &&
+      /^(https?:\/\/|blob:|data:image\/(jpeg|jpg|png|webp|gif|avif);base64,)/i.test(trimmedThumb);
+    if (isSafeThumbUrl) {
+      const thumbImg = document.createElement('img');
+      thumbImg.src = trimmedThumb;
+      thumbImg.alt = '';
+      thumbImg.loading = 'lazy';
+      thumbImg.style.width = '100%';
+      thumbImg.style.height = '100%';
+      thumbImg.style.objectFit = 'cover';
+      thumbImg.style.display = 'block';
+      thumbImg.addEventListener('error', renderThumbFallback, { once: true });
+      thumbEl.appendChild(thumbImg);
+    } else {
+      renderThumbFallback();
     }
 
     const playIcon =
@@ -1059,12 +1075,15 @@ function renderMediaList(mediaItems, container, tabId) {
       );
 
       if (result?.success) {
-        if (pipBtn) pipBtn.setAttribute('aria-pressed', 'true');
+        if (pipBtn) {
+          pipBtn.setAttribute('aria-pressed', result.action === 'closed' ? 'false' : 'true');
+        }
         if (settings[KEYS.SHOW_NOTIFICATIONS]) {
           if (result.action === 'closed') {
-            if (pipBtn) pipBtn.setAttribute('aria-pressed', 'false');
+            const closedCount =
+              Number.isFinite(result.count) && result.count > 0 ? result.count : 1;
             showToast(
-              `Closed ${result.count} PiP window${result.count > 1 ? 's' : ''}`,
+              closedCount === 1 ? 'Closed PiP window' : `Closed ${closedCount} PiP windows`,
               'success',
               1500
             );
@@ -1090,9 +1109,10 @@ function renderMediaList(mediaItems, container, tabId) {
       };
     }
 
-    // Clicking the row itself toggles this video (no new UI). Inner buttons
+    // Clicking a video row toggles this video (no new UI). Inner buttons
     // (play/mute/PiP) keep their own handlers and are ignored here.
     div.addEventListener('click', async (e) => {
+      if (media.type !== 'video') return;
       try {
         if (e?.target?.closest?.('button, a, input, select, textarea')) return;
       } catch {}
@@ -1407,7 +1427,7 @@ async function updatePipCount() {
   chrome.runtime.onMessage.addListener(messageListener);
 
   // Listen for tab updates to invalidate cache on navigation
-  const tabUpdateListener = (tabId, changeInfo, tab) => {
+  const tabUpdateListener = (tabId, changeInfo) => {
     if (changeInfo.status === 'loading' && mediaCache.tabId === tabId) {
       // Tab is navigating, invalidate cache
       invalidateMediaCache();
@@ -1517,6 +1537,10 @@ async function updatePipCount() {
    * Launch PiP on selected monitor
    */
   async function launchMonitorPip() {
+    if (!monitorSelect || !forcePopupCheckbox) {
+      showToast('Multi-monitor controls unavailable', 'error');
+      return;
+    }
     const selectedIdx = monitorSelect.value;
     const targetDisplay = selectedIdx !== '' ? availableDisplays[parseInt(selectedIdx, 10)] : null;
     const forcePopup = forcePopupCheckbox.checked;
@@ -1569,7 +1593,7 @@ async function updatePipCount() {
       if (response?.success) {
         showToast('PiP window opened', 'success');
       } else {
-        showToast('Failed to open PiP window', 'error');
+        showToast(response?.error || 'Failed to open PiP window', 'error');
       }
     } catch (e) {
       console.error('[FullPiP] Failed to launch monitor PiP:', e);

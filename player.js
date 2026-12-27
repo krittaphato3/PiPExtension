@@ -44,7 +44,8 @@ const state = {
   userUnmuteOverride: false,
   /** Cached popup windowId for reportAudible / muteOthers exemption checks. */
   windowId: null,
-  isLoading: false
+  isLoading: false,
+  retryTimerId: null
 };
 
 // F2: resolve this popup's windowId lazily (extension popup window).
@@ -144,6 +145,10 @@ function init() {
 // ============================================================================
 function loadVideo() {
   if (!state.videoUrl || state.videoUrl.startsWith('blob:')) return;
+  if (state.retryTimerId) {
+    clearTimeout(state.retryTimerId);
+    state.retryTimerId = null;
+  }
   state.isLoading = true;
 
   // Reset state
@@ -215,6 +220,7 @@ async function attemptAutoplay() {
 }
 
 function showPlayOverlay() {
+  state.isLoading = false;
   hideLoader();
 
   // Create play overlay if not exists
@@ -271,7 +277,9 @@ function retryLoad() {
   showLoader();
 
   // Reload after delay
-  setTimeout(() => {
+  if (state.retryTimerId) clearTimeout(state.retryTimerId);
+  state.retryTimerId = setTimeout(() => {
+    state.retryTimerId = null;
     els.player.src = state.videoUrl;
     els.player.load();
     attemptAutoplay(); // Use the new autoplay handling
@@ -293,6 +301,7 @@ function setupPlayerListeners() {
 
   // Playback started
   els.player.addEventListener('playing', () => {
+    state.isLoading = false;
     hideLoader();
     try {
       if (!els.player.muted && els.player.volume > 0) reportAudible(true);
@@ -332,6 +341,7 @@ function setupPlayerListeners() {
     // event, so an unguarded handler loops. Only retry when not yet loaded
     // and the debounce window has elapsed.
     if (state.isLoaded) return;
+    if (els.errorOverlay && !els.errorOverlay.classList.contains('hidden')) return;
     const now = Date.now();
     if (now - state.lastSuspendRetry < PLAYER_CONFIG.SUSPEND_DEBOUNCE_MS) return;
     state.lastSuspendRetry = now;
@@ -368,14 +378,25 @@ function setupKeyboardListeners() {
       case 'ArrowLeft':
         // Seek backward 5 seconds
         e.preventDefault();
+        if (!Number.isFinite(video.currentTime)) break;
         video.currentTime = Math.max(0, video.currentTime - 5);
         break;
 
-      case 'ArrowRight':
-        // Seek forward 5 seconds
+      case 'ArrowRight': {
+        // Seek forward 5 seconds (clamp to duration for VOD or seekable edge for live streams)
         e.preventDefault();
-        video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
+        if (!Number.isFinite(video.currentTime)) break;
+        const nextTime = video.currentTime + 5;
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          video.currentTime = Math.min(video.duration, nextTime);
+        } else if (video.duration === Infinity && video.seekable && video.seekable.length > 0) {
+          const liveEdge = video.seekable.end(video.seekable.length - 1);
+          video.currentTime = Number.isFinite(liveEdge) ? Math.min(liveEdge, nextTime) : nextTime;
+        } else {
+          video.currentTime = nextTime;
+        }
         break;
+      }
 
       case 'ArrowUp':
         // Volume up
@@ -533,6 +554,11 @@ function handleVideoError() {
 }
 
 function showError(title, message) {
+  state.isLoading = false;
+  if (state.retryTimerId) {
+    clearTimeout(state.retryTimerId);
+    state.retryTimerId = null;
+  }
   els.errorTitle.textContent = title;
   els.errorMessage.textContent = message;
   els.errorOverlay.classList.remove('hidden');
@@ -570,6 +596,15 @@ function hideLoader() {
 // START
 // ============================================================================
 // Initialize when DOM is ready
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('pagehide', () => {
+    if (state.retryTimerId) {
+      clearTimeout(state.retryTimerId);
+      state.retryTimerId = null;
+    }
+  });
+}
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', init);
 } else {
