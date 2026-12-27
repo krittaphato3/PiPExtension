@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "FullPiP — Picture-in-Picture",
   "version": "1.1.1",
+  "minimum_chrome_version": "116",
   "author": "krittaphato3",
   "description": "Smart multi-window PiP with mode selection. Right-click any video or press Alt+P.",
   "permissions": [
@@ -14,7 +15,6 @@
     "system.display"
   ],
   "host_permissions": ["<all_urls>"],
-  "_note_host_permissions": "activeTab only grants the tab the user invoked the extension on; popup windows opened via chrome.windows.create are new tabs where activeTab does not apply, so scripting.executeScript CSS injection into those popup tabs requires host_permissions.",
   "background": {
     "service_worker": "background.js"
   },
@@ -34,22 +34,19 @@
   "commands": {
     "toggle-pip": {
       "suggested_key": {
-        "default": "Alt+P",
-        "mac": "Alt+P"
+        "default": "Alt+P"
       },
       "description": "Toggle PiP for the main media on page"
     },
     "toggle-picker": {
       "suggested_key": {
-        "default": "Alt+K",
-        "mac": "Alt+K"
+        "default": "Alt+K"
       },
       "description": "Toggle picker mode to select any element for PiP"
     },
     "close-all-pip": {
       "suggested_key": {
-        "default": "Alt+Shift+P",
-        "mac": "Alt+Shift+P"
+        "default": "Alt+Shift+P"
       },
       "description": "Close all FullPiP windows"
     }

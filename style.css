@@ -866,6 +866,12 @@ input:checked + .slider:hover {
   line-height: 1.35;
 }
 
+.speaker-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
 .iframe-badge {
   background: var(--warning);
   color: #000;
@@ -958,6 +964,11 @@ input:checked + .slider:hover {
   background: var(--bg-hover);
   border-color: var(--accent);
   color: var(--accent);
+}
+
+label.btn-secondary:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .btn-danger {

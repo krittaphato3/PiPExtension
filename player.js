@@ -29,6 +29,12 @@ const PLAYER_CONFIG = {
   SUSPEND_DEBOUNCE_MS: 2000
 };
 
+const DRM_ERROR = {
+  title: 'DRM-protected video',
+  message:
+    'This video is DRM-protected (EME) and cannot be played in a popup window. Please use Native API mode instead.'
+};
+
 // ============================================================================
 // STATE
 // ============================================================================
@@ -123,11 +129,6 @@ function init() {
   }
 
   console.log(`[FullPiP Player] Loading video: ${state.videoUrl}`);
-
-  // Playback is driven manually via attemptAutoplay(). Drop the declarative
-  // autoplay attribute so the browser does not race us with its own play()
-  // request (that race surfaces as AbortError).
-  els.player.removeAttribute('autoplay');
 
   // Setup event listeners
   setupPlayerListeners();
@@ -226,11 +227,16 @@ function showPlayOverlay() {
   // Create play overlay if not exists
   let overlay = document.getElementById('playOverlay');
   if (!overlay) {
-    overlay = document.createElement('div');
+    overlay = document.createElement('button');
+    overlay.type = 'button';
     overlay.id = 'playOverlay';
+    overlay.setAttribute('aria-label', 'Play video');
     overlay.style.cssText = `
       position: fixed;
       inset: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
       background: rgba(0, 0, 0, 0.7);
       display: flex;
       align-items: center;
@@ -242,24 +248,39 @@ function showPlayOverlay() {
 
     const playIcon = document.createElement('div');
     playIcon.innerHTML = `
-      <svg width="64" height="64" viewBox="0 0 24 24" fill="white" style="filter: drop-shadow(0 2px 8px rgba(0,0,0,0.5));">
+      <svg width="64" height="64" viewBox="0 0 24 24" fill="white" aria-hidden="true" focusable="false" style="filter: drop-shadow(0 2px 8px rgba(0,0,0,0.5));">
         <polygon points="5 3 19 12 5 21 5 3"></polygon>
       </svg>
     `;
     overlay.appendChild(playIcon);
 
-    overlay.addEventListener('click', async () => {
+    let starting = false;
+    const startPlayback = async () => {
+      if (starting) return;
+      starting = true;
+      overlay.style.pointerEvents = 'none';
       try {
         await els.player.play();
         overlay.style.opacity = '0';
         setTimeout(() => overlay.remove(), 300);
         console.log('[FullPiP Player] User initiated playback');
       } catch (e) {
+        starting = false;
+        overlay.style.pointerEvents = 'auto';
         console.error('[FullPiP Player] User playback failed:', e);
+      }
+    };
+    overlay.addEventListener('click', startPlayback);
+    overlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        startPlayback();
       }
     });
 
     document.body.appendChild(overlay);
+    if (typeof overlay.focus === 'function') overlay.focus();
     console.log('[FullPiP Player] Play overlay shown - waiting for user click');
   }
 }
@@ -352,10 +373,7 @@ function setupPlayerListeners() {
   // specific message instead of a generic decode/network error.
   els.player.addEventListener('encrypted', () => {
     console.warn('[FullPiP Player] DRM_DETECTED: encrypted media cannot be proxied');
-    showError(
-      'DRM-protected video',
-      'This video is DRM-protected (EME) and cannot be played in a popup window. Please use Native API mode instead.'
-    );
+    showError(DRM_ERROR.title, DRM_ERROR.message);
   });
 }
 
@@ -366,6 +384,10 @@ function setupKeyboardListeners() {
 
     switch (e.key) {
       case ' ':
+        // Ignore Space when focus is on an interactive control (button / overlay)
+        if (e.target && typeof e.target.closest === 'function') {
+          if (e.target.closest('button, [role="button"]')) break;
+        }
         // Toggle play/pause
         e.preventDefault();
         if (video.paused) {
@@ -422,7 +444,7 @@ function setupKeyboardListeners() {
         break;
 
       case 'f':
-      case 'F':
+      case 'F': {
         // Toggle object-fit (contain / cover / fill)
         e.preventDefault();
         const modes = ['contain', 'cover', 'fill'];
@@ -431,6 +453,7 @@ function setupKeyboardListeners() {
         video.style.objectFit = modes[nextIdx];
         console.log(`[FullPiP Player] Scale mode: ${modes[nextIdx]}`);
         break;
+      }
     }
   });
 }
@@ -509,10 +532,7 @@ function handleVideoError() {
     hasMediaKeys = false;
   }
   if (hasMediaKeys) {
-    showError(
-      'DRM-protected video',
-      'This video is DRM-protected (EME) and cannot be played in a popup window. Please use Native API mode instead.'
-    );
+    showError(DRM_ERROR.title, DRM_ERROR.message);
     return;
   }
 
@@ -563,12 +583,8 @@ function showError(title, message) {
   els.errorMessage.textContent = message;
   els.errorOverlay.classList.remove('hidden');
   hideLoader();
-  // a11y: move focus to the error surface so keyboard/screen-reader users
-  // land on the retry control immediately.
+  // a11y: move focus to the retry control immediately when the error overlay opens.
   try {
-    if (els.errorOverlay && typeof els.errorOverlay.focus !== 'function') {
-      els.errorOverlay.setAttribute('tabindex', '-1');
-    }
     if (els.retryBtn && typeof els.retryBtn.focus === 'function') {
       els.retryBtn.focus();
     } else if (els.errorOverlay && typeof els.errorOverlay.focus === 'function') {

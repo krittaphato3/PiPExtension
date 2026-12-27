@@ -110,6 +110,12 @@
         background: #2563eb;
       }
 
+      .retry-btn:focus-visible,
+      #playOverlay:focus-visible {
+        outline: 3px solid #60a5fa;
+        outline-offset: 2px;
+      }
+
       /* Hide elements by default */
       .hidden {
         display: none !important;
@@ -131,11 +137,8 @@
       <span class="sr-only">Loading video…</span>
     </div>
 
-    <!-- Video player -->
-    <video id="player" controls autoplay playsinline></video>
-
-    <!-- Play overlay (keyboard-accessible) -->
-    <div id="playOverlay" role="button" tabindex="0" aria-label="Play / pause" hidden></div>
+    <!-- Video player (playback initiated via player.js attemptAutoplay) -->
+    <video id="player" controls playsinline></video>
 
     <!-- Error overlay -->
     <!-- JS: on error -> errorOverlay.classList.remove('hidden'); retryBtn.focus(); -->

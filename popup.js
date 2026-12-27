@@ -214,8 +214,8 @@ function focusRetryControl() {
 }
 
 const ICONS = {
-  moon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>',
-  sun: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>'
+  moon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>',
+  sun: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>'
 };
 
 // Mode descriptions for UI
@@ -346,8 +346,9 @@ function showToast(message, type = 'info', duration = 2500) {
 
   const closeBtn = document.createElement('button');
   closeBtn.className = 'toast-close';
+  closeBtn.setAttribute('aria-label', 'Dismiss notification');
   closeBtn.innerHTML =
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
   toast.appendChild(messageSpan);
   toast.appendChild(closeBtn);
@@ -526,7 +527,7 @@ async function resetAllSettings() {
 async function exportSettings() {
   const items = await loadSettings();
   const exportData = {
-    version: '4.0.0',
+    version: chrome.runtime?.getManifest?.()?.version || '1.1.1',
     exportedAt: new Date().toISOString(),
     settings: items
   };
@@ -729,8 +730,8 @@ async function refreshMediaList(forceRefresh = false) {
 
   // Show loading state
   container.innerHTML = `
-        <div class="loading-state">
-            <div class="spinner"></div>
+        <div class="loading-state" role="status" aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
             <span>Scanning for media...</span>
         </div>
     `;
@@ -770,7 +771,7 @@ async function refreshMediaList(forceRefresh = false) {
     } catch (e) {
       container.innerHTML = `
                 <div class="empty-state">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
                     </svg>
                     <span>Restricted page or media loading...</span>
@@ -787,7 +788,7 @@ function renderMediaList(mediaItems, container, tabId) {
   if (mediaItems.length === 0) {
     container.innerHTML = `
             <div class="empty-state">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false">
                     <rect x="2" y="2" width="20" height="20" rx="2"/><circle cx="12" cy="12" r="3"/>
                 </svg>
                 <span>No playable media found</span>
@@ -817,8 +818,8 @@ function renderMediaList(mediaItems, container, tabId) {
       thumbEl.style.alignItems = 'center';
       thumbEl.innerHTML =
         media.type === 'video'
-          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><polygon points="10 8 16 11 10 14 10 8" fill="currentColor" stroke="none"/></svg>'
-          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>';
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><polygon points="10 8 16 11 10 14 10 8" fill="currentColor" stroke="none"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>';
     };
 
     const trimmedThumb = typeof media.thumbnail === 'string' ? media.thumbnail.trim() : '';
@@ -841,11 +842,11 @@ function renderMediaList(mediaItems, container, tabId) {
     }
 
     const playIcon =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
     const pauseIcon =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>';
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>';
     const pipIcon =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>';
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>';
 
     const time =
       formatTime(media.currentTime) + (media.duration ? ' / ' + formatTime(media.duration) : '');
@@ -881,12 +882,17 @@ function renderMediaList(mediaItems, container, tabId) {
     mediaInfo.appendChild(mediaTitle);
     mediaInfo.appendChild(mediaMeta);
 
+    const speakerIcon =
+      '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+    const mutedIcon =
+      '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
+
+    const isMuted = !!media.muted || (typeof media.volume === 'number' && media.volume === 0);
     // F2: speaker badge from existing muted/volume fields (no new scan).
     try {
-      const isMuted = !!media.muted || (typeof media.volume === 'number' && media.volume === 0);
       const speaker = document.createElement('span');
       speaker.className = 'speaker-badge' + (isMuted ? ' muted' : '');
-      speaker.textContent = isMuted ? '🔇' : '🔊';
+      speaker.innerHTML = isMuted ? mutedIcon : speakerIcon;
       speaker.setAttribute('role', 'img');
       speaker.setAttribute('aria-label', isMuted ? 'Muted' : 'Audible');
       speaker.title = isMuted ? 'Muted' : 'Audible';
@@ -923,14 +929,14 @@ function renderMediaList(mediaItems, container, tabId) {
     // traps the user without a one-click way back.
     const muteBtn = document.createElement('button');
     muteBtn.className = 'btn-icon mute-btn';
-    const startMuted = !!media.muted;
+    const startMuted = isMuted;
     muteBtn.title = startMuted ? 'Unmute this media (override)' : 'Mute this media';
     muteBtn.setAttribute(
       'aria-label',
       startMuted ? 'Unmute this media (override)' : 'Mute this media'
     );
     muteBtn.setAttribute('aria-pressed', String(!startMuted));
-    muteBtn.textContent = startMuted ? '🔇' : '🔊';
+    muteBtn.innerHTML = startMuted ? mutedIcon : speakerIcon;
     muteBtn.dataset.muted = String(startMuted);
     mediaControls.appendChild(muteBtn);
 
@@ -1035,7 +1041,7 @@ function renderMediaList(mediaItems, container, tabId) {
         if (ok) {
           const nowMuted = !!first.muted;
           muteBtn.dataset.muted = String(nowMuted);
-          muteBtn.textContent = nowMuted ? '🔇' : '🔊';
+          muteBtn.innerHTML = nowMuted ? mutedIcon : speakerIcon;
           muteBtn.title = nowMuted ? 'Unmute this media (override)' : 'Mute this media';
           muteBtn.setAttribute('aria-label', muteBtn.title);
           muteBtn.setAttribute('aria-pressed', String(!nowMuted));

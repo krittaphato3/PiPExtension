@@ -180,6 +180,7 @@ function makePlayerSandbox(videoOverrides = {}, errorHidden = true) {
         id: '',
         style: {},
         innerHTML: '',
+        setAttribute: () => {},
         appendChild: () => {},
         addEventListener: () => {},
         remove: () => {}
@@ -548,6 +549,85 @@ function makeBackgroundSandbox(overrides = {}) {
     assert.ok(Number.isNaN(video.currentTime));
     vm.runInContext('state.isLoading = true; showPlayOverlay();', ctx);
     assert.strictEqual(vm.runInContext('state.isLoading', ctx), false);
+  });
+
+  await test('showPlayOverlay creates keyboard-accessible button, stops Space bubbling, and guards re-entry', async () => {
+    const playerHtml = fs.readFileSync(path.join(ROOT, 'player.html'), 'utf8');
+    assert.strictEqual(/id="playOverlay"/.test(playerHtml), false);
+    assert.strictEqual(/<video[^>]*\bautoplay\b/.test(playerHtml), false);
+
+    let focused = false;
+    const createdOverlay = {
+      id: '',
+      type: '',
+      attrs: {},
+      listeners: {},
+      style: {},
+      innerHTML: '',
+      setAttribute(k, v) {
+        this.attrs[k] = v;
+      },
+      focus() {
+        focused = true;
+      },
+      appendChild() {},
+      addEventListener(evt, fn) {
+        this.listeners[evt] = fn;
+      },
+      remove() {}
+    };
+    let playCalls = 0;
+    const { ctx } = makePlayerSandbox({
+      play: async () => {
+        playCalls++;
+      }
+    });
+    ctx._overlayMock = createdOverlay;
+    vm.runInContext(
+      'document.createElement = (tag) => tag === "button" && !_overlayUsed ? (_overlayUsed = true, _overlayMock) : ' +
+        '({ style: {}, innerHTML: "", appendChild() {}, addEventListener() {}, remove() {} });',
+      Object.assign(ctx, { _overlayUsed: false })
+    );
+    playCalls = 0;
+    vm.runInContext('showPlayOverlay();', ctx);
+    assert.strictEqual(createdOverlay.type, 'button');
+    assert.strictEqual(createdOverlay.attrs['aria-label'], 'Play video');
+    assert.strictEqual(focused, true);
+    let stopped = false;
+    await createdOverlay.listeners.keydown({
+      key: ' ',
+      preventDefault: () => {},
+      stopPropagation: () => {
+        stopped = true;
+      }
+    });
+    assert.strictEqual(stopped, true);
+    assert.strictEqual(playCalls, 1);
+    // Double-trigger during fade-out must not call play() a second time
+    await createdOverlay.listeners.click();
+    assert.strictEqual(playCalls, 1);
+  });
+
+  console.log('\n[manifest.json & scripts/pack.mjs]');
+  await test('manifest.json has no unrecognized _note_* keys and pack.mjs excludes dev/zip/log files', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+    const badKeys = Object.keys(manifest).filter((k) => k.startsWith('_'));
+    assert.deepStrictEqual(badKeys, []);
+    const packSrc = fs.readFileSync(path.join(ROOT, 'scripts/pack.mjs'), 'utf8');
+    for (const dir of [
+      '.github',
+      '.freebuff',
+      '.vscode',
+      '.idea',
+      'scripts',
+      'package.json',
+      'package-lock.json'
+    ]) {
+      assert.ok(packSrc.includes(`'${dir}'`), `pack.mjs should exclude ${dir}`);
+    }
+    assert.ok(packSrc.includes("endsWith('.zip')"), 'pack.mjs should exclude stale *.zip files');
+    assert.ok(packSrc.includes("endsWith('.log')"), 'pack.mjs should exclude *.log files');
+    assert.ok(packSrc.includes('Array.from(EXCLUDED)'), 'Linux -x should derive from EXCLUDED');
   });
 
   console.log('\n[popup.js]');

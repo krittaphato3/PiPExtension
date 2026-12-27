@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>FullPiP</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -44,8 +45,7 @@
             aria-label="Toggle dark/light theme"
             aria-pressed="false"
           >
-            <span aria-hidden="true" class="theme-icon-fallback">◐</span
-            ><span class="sr-only">Toggle theme</span>
+            <span aria-hidden="true" class="theme-icon-fallback">◐</span>
           </button>
         </div>
       </header>
@@ -108,7 +108,7 @@
           >
           <span id="displayCountBadge" hidden>0</span>
         </h2>
-        <div id="media-list" class="media-list-container" role="status" aria-live="polite">
+        <div id="media-list" class="media-list-container">
           <div class="loading-state" role="status" aria-live="polite">
             <div class="spinner" aria-hidden="true"></div>
             <span>Scanning for media...</span>
@@ -218,7 +218,7 @@
             <div class="card">
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Lock Position</span>
+                  <label class="label" for="pipLockPan">Lock Position</label>
                   <span class="desc">Zoom only, no dragging</span>
                 </div>
                 <label class="switch">
@@ -228,7 +228,7 @@
               </div>
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Edge Resistance</span>
+                  <label class="label" for="pipEdgeLock">Edge Resistance</label>
                   <span class="desc">Keep content inside window</span>
                 </div>
                 <label class="switch">
@@ -238,7 +238,7 @@
               </div>
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Smart Zoom</span>
+                  <label class="label" for="pipZoomSmartLimit">Smart Zoom</label>
                   <span class="desc">Don't zoom below 100%</span>
                 </div>
                 <label class="switch">
@@ -269,7 +269,7 @@
             <div class="card">
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Show Notifications</span>
+                  <label class="label" for="showNotifications">Show Notifications</label>
                 </div>
                 <label class="switch">
                   <input type="checkbox" id="showNotifications" />
@@ -278,7 +278,7 @@
               </div>
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Auto-PiP Mode</span>
+                  <label class="label" for="autoPipEnabled">Auto-PiP Mode</label>
                   <span class="desc">Auto-open PiP on video play</span>
                 </div>
                 <label class="switch">
@@ -339,7 +339,7 @@
                 </div>
                 <div class="setting-item mb-2">
                   <div class="meta">
-                    <span class="label">Force Popup Mode</span>
+                    <label class="label" for="forcePopup">Force Popup Mode</label>
                     <span class="desc">Skip native PiP</span>
                   </div>
                   <label class="switch">
@@ -361,7 +361,7 @@
                     >
                       <rect x="2" y="3" width="20" height="14" rx="2" />
                       <line x1="8" y1="21" x2="16" y2="21" />
-                      <line x1="12" y1="17" x2="12" y2="25" />
+                      <line x1="12" y1="17" x2="12" y2="21" />
                     </svg>
                     <span class="btn-label">Open on Monitor</span>
                   </button>
@@ -398,7 +398,7 @@
             <div class="card">
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Highlight on Hover</span>
+                  <label class="label" for="highlightOnHover">Highlight on Hover</label>
                 </div>
                 <label class="switch">
                   <input type="checkbox" id="highlightOnHover" checked />
@@ -407,7 +407,7 @@
               </div>
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Auto-scroll to Media</span>
+                  <label class="label" for="autoScrollToMedia">Auto-scroll to Media</label>
                 </div>
                 <label class="switch">
                   <input type="checkbox" id="autoScrollToMedia" checked />
@@ -416,7 +416,7 @@
               </div>
               <div class="setting-item mb-2">
                 <div class="meta">
-                  <span class="label">Cache Media List</span>
+                  <label class="label" for="cacheMediaList">Cache Media List</label>
                 </div>
                 <label class="switch">
                   <input type="checkbox" id="cacheMediaList" checked />
@@ -470,7 +470,7 @@
                     type="file"
                     id="importSettingsInput"
                     accept=".json"
-                    style="display: none"
+                    class="sr-only"
                     aria-label="Import settings file"
                   />
                 </label>
@@ -535,7 +535,13 @@
           <span class="status-dot"></span>
           <span id="footerMode">Hybrid PiP Engine</span>
         </div>
-        <a href="https://github.com/krittaphato3" target="_blank" class="author">krittaphato3</a>
+        <a
+          href="https://github.com/krittaphato3"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="author"
+          >krittaphato3</a
+        >
       </footer>
     </div>
     <script src="popup.js"></script>
